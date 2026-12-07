@@ -1,39 +1,52 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data/goals/drift_weekly_goal_repository.dart';
 import '../../domain/workout/workout.dart';
+import '../../goals/domain/weekly_goal.dart';
 import '../../goals/domain/weekly_goal_progress.dart';
 import '../../history/application/history_providers.dart';
 import '../../history/presentation/workout_formatters.dart';
-import '../application/home_goal_controller.dart';
 import '../application/home_providers.dart';
 
+/// Schermata iniziale con scorciatoia di avvio attività, obiettivo settimanale e ultima attività registrata.
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key, this.onStartTracking});
 
   final VoidCallback? onStartTracking;
 
+  /// Costruisce la dashboard iniziale osservando `weeklyGoalProgressProvider` e `workoutHistoryProvider`.
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final progress = ref.watch(weeklyGoalProgressProvider);
+    final workouts = ref.watch(workoutHistoryProvider);
+    final theme = Theme.of(context);
+    final textTheme = theme.textTheme;
+    final colorScheme = theme.colorScheme;
 
+    /// Apre il dialog per impostare/modificare l'obiettivo settimanale, salva in metri su DB e ricarica il progresso.
     Future<void> editWeeklyGoal({
       required DateTime weekStartDate,
       double? initialTargetMeters,
     }) async {
-      final targetKm = await _showWeeklyGoalDialog(
+      final targetKm = await showDialog<double>(
         context: context,
-        initialTargetMeters: initialTargetMeters,
+        builder: (_) =>
+            _WeeklyGoalDialog(initialTargetMeters: initialTargetMeters),
       );
-
       if (targetKm == null || !context.mounted) {
         return;
       }
 
       await ref
-          .read(homeGoalControllerProvider)
-          .setGoalForWeek(weekStartDate: weekStartDate, targetKm: targetKm);
-
+          .read(weeklyGoalRepositoryProvider)
+          .setWeeklyGoal(
+            WeeklyGoal(
+              id: null,
+              weekStartDate: weekStartDate,
+              targetDistanceMeters: targetKm * 1000,
+            ),
+          );
       if (!context.mounted) {
         return;
       }
@@ -43,169 +56,120 @@ class HomeScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('FitQuest')),
       body: progress.when(
-        data: (value) {
-          return _HomeContent(
-            progress: value,
-            onStartTracking: onStartTracking,
-            onEditWeeklyGoal: editWeeklyGoal,
-          );
-        },
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, stackTrace) {
-          return const Center(
-            child: Text('Impossibile caricare l\'obiettivo settimanale.'),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _HomeContent extends ConsumerWidget {
-  const _HomeContent({
-    required this.progress,
-    required this.onStartTracking,
-    required this.onEditWeeklyGoal,
-  });
-
-  final WeeklyGoalProgress progress;
-  final VoidCallback? onStartTracking;
-  final Future<void> Function({
-    required DateTime weekStartDate,
-    double? initialTargetMeters,
-  })
-  onEditWeeklyGoal;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final workouts = ref.watch(workoutHistoryProvider);
-    final textTheme = Theme.of(context).textTheme;
-
-    return SafeArea(
-      top: false,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-        children: [
-          _StartTrackingCard(onStartTracking: onStartTracking),
-          const SizedBox(height: 24),
-          Text('Obiettivo settimanale', style: textTheme.titleLarge),
-          const SizedBox(height: 12),
-          if (!progress.hasGoal)
-            _EmptyGoalState(
-              onSetGoal: () =>
-                  onEditWeeklyGoal(weekStartDate: progress.weekStartDate),
-            )
-          else
-            _GoalProgressCard(
-              progress: progress,
-              onEditGoal: () => onEditWeeklyGoal(
-                weekStartDate: progress.weekStartDate,
-                initialTargetMeters: progress.targetDistanceMeters,
+        error: (_, _) => const Center(
+          child: Text("Impossibile caricare l'obiettivo settimanale."),
+        ),
+        data: (value) => SafeArea(
+          top: false,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+            children: [
+              // ponytail: inlined single-use cards instead of 10 private widget classes.
+              Card(
+                color: colorScheme.primaryContainer,
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.directions_run,
+                        color: colorScheme.onPrimaryContainer,
+                        size: 40,
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Pronto per la prossima attività?',
+                        style: textTheme.titleMedium?.copyWith(
+                          color: colorScheme.onPrimaryContainer,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      FilledButton.icon(
+                        key: const Key('home-start-tracking-button'),
+                        onPressed: onStartTracking,
+                        icon: const Icon(Icons.play_arrow),
+                        label: const Text('Avvia attività'),
+                      ),
+                    ],
+                  ),
+                ),
               ),
-            ),
-          const SizedBox(height: 24),
-          Text('Attività recente', style: textTheme.titleLarge),
-          const SizedBox(height: 12),
-          workouts.when(
-            data: (items) => _RecentActivityCard(workouts: items),
-            loading: () => const _RecentActivityLoadingCard(),
-            error: (error, stackTrace) => const _RecentActivityErrorCard(),
+              const SizedBox(height: 24),
+              Text('Obiettivo settimanale', style: textTheme.titleLarge),
+              const SizedBox(height: 12),
+              _buildGoalCard(
+                textTheme: textTheme,
+                progress: value,
+                onEdit: () => editWeeklyGoal(
+                  weekStartDate: value.weekStartDate,
+                  initialTargetMeters: value.hasGoal
+                      ? value.targetDistanceMeters
+                      : null,
+                ),
+              ),
+              const SizedBox(height: 24),
+              Text('Attività recente', style: textTheme.titleLarge),
+              const SizedBox(height: 12),
+              workouts.when(
+                data: (items) => _buildRecentActivityCard(theme, items),
+                loading: () => const Card(
+                  child: Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(child: CircularProgressIndicator()),
+                  ),
+                ),
+                error: (_, _) => const Card(
+                  child: Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Text("Impossibile caricare l'attività recente."),
+                  ),
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
-}
 
-class _StartTrackingCard extends StatelessWidget {
-  const _StartTrackingCard({required this.onStartTracking});
-
-  final VoidCallback? onStartTracking;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-
-    return Card(
-      color: colorScheme.primaryContainer,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(
-              Icons.directions_run,
-              color: colorScheme.onPrimaryContainer,
-              size: 40,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'Pronto per la prossima attività?',
-              style: textTheme.titleMedium?.copyWith(
-                color: colorScheme.onPrimaryContainer,
+  /// Costruisce la card dell'obiettivo settimanale: stato vuoto con CTA o barra di avanzamento con percentuale.
+  Widget _buildGoalCard({
+    required TextTheme textTheme,
+    required WeeklyGoalProgress progress,
+    required VoidCallback onEdit,
+  }) {
+    if (!progress.hasGoal) {
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(Icons.flag_outlined, size: 40),
+              const SizedBox(height: 12),
+              Text(
+                'Nessun obiettivo settimanale impostato',
+                style: textTheme.titleMedium,
               ),
-            ),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              key: const Key('home-start-tracking-button'),
-              onPressed: onStartTracking,
-              icon: const Icon(Icons.play_arrow),
-              label: const Text('Avvia attività'),
-            ),
-          ],
+              const SizedBox(height: 8),
+              const Text(
+                'Imposta un obiettivo di distanza per questa settimana.',
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                icon: const Icon(Icons.add),
+                label: const Text('Imposta obiettivo'),
+                onPressed: onEdit,
+              ),
+            ],
+          ),
         ),
-      ),
-    );
-  }
-}
+      );
+    }
 
-class _EmptyGoalState extends StatelessWidget {
-  const _EmptyGoalState({required this.onSetGoal});
-
-  final Future<void> Function() onSetGoal;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Icon(Icons.flag_outlined, size: 40),
-            const SizedBox(height: 12),
-            Text(
-              'Nessun obiettivo settimanale impostato',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Imposta un obiettivo di distanza per questa settimana.',
-            ),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              icon: const Icon(Icons.add),
-              label: const Text('Imposta obiettivo'),
-              onPressed: onSetGoal,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _GoalProgressCard extends StatelessWidget {
-  const _GoalProgressCard({required this.progress, required this.onEditGoal});
-
-  final WeeklyGoalProgress progress;
-  final Future<void> Function() onEditGoal;
-
-  @override
-  Widget build(BuildContext context) {
     final percent = (progress.progressRatio * 100).round();
-
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -217,7 +181,7 @@ class _GoalProgressCard extends StatelessWidget {
                 Expanded(
                   child: Text(
                     '${formatWorkoutDistance(progress.targetDistanceMeters)} obiettivo',
-                    style: Theme.of(context).textTheme.titleMedium,
+                    style: textTheme.titleMedium,
                   ),
                 ),
                 Text('$percent%'),
@@ -230,19 +194,18 @@ class _GoalProgressCard extends StatelessWidget {
               '${formatWorkoutDistance(progress.completedDistanceMeters)} percorsi',
             ),
             const SizedBox(height: 8),
-            if (progress.isCompleted)
-              const Text('Obiettivo settimanale raggiunto')
-            else
-              Text(
-                '${formatWorkoutDistance(progress.remainingDistanceMeters)} rimanenti',
-              ),
+            Text(
+              progress.isCompleted
+                  ? 'Obiettivo settimanale raggiunto'
+                  : '${formatWorkoutDistance(progress.remainingDistanceMeters)} rimanenti',
+            ),
             const SizedBox(height: 8),
             Align(
               alignment: Alignment.centerRight,
               child: TextButton.icon(
                 icon: const Icon(Icons.edit_outlined),
                 label: const Text('Modifica obiettivo'),
-                onPressed: onEditGoal,
+                onPressed: onEdit,
               ),
             ),
           ],
@@ -250,32 +213,41 @@ class _GoalProgressCard extends StatelessWidget {
       ),
     );
   }
-}
 
-class _RecentActivityCard extends StatelessWidget {
-  const _RecentActivityCard({required this.workouts});
+  /// Costruisce la card dell'ultima attività salvata oppure lo stato vuoto se la cronologia non ha voci.
+  Widget _buildRecentActivityCard(ThemeData theme, List<Workout> workouts) {
+    final textTheme = theme.textTheme;
+    final colorScheme = theme.colorScheme;
 
-  final List<Workout> workouts;
-
-  @override
-  Widget build(BuildContext context) {
     if (workouts.isEmpty) {
-      return const _EmptyRecentActivityCard();
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(Icons.directions_run_outlined, size: 32),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Nessuna attività registrata',
+                      style: textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 8),
+                    const Text('Avvia la tua prima attività.'),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
     }
 
-    return _LatestWorkoutCard(workout: workouts.first);
-  }
-}
-
-class _LatestWorkoutCard extends StatelessWidget {
-  const _LatestWorkoutCard({required this.workout});
-
-  final Workout workout;
-
-  @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-
+    final workout = workouts.first;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -298,15 +270,19 @@ class _LatestWorkoutCard extends StatelessWidget {
               spacing: 16,
               runSpacing: 8,
               children: [
-                _WorkoutSummaryItem(
+                _summaryMetric(
                   icon: Icons.straighten,
                   label: 'Distanza',
                   value: formatWorkoutDistance(workout.distanceMeters),
+                  textTheme: textTheme,
+                  colorScheme: colorScheme,
                 ),
-                _WorkoutSummaryItem(
+                _summaryMetric(
                   icon: Icons.timer_outlined,
                   label: 'Durata',
                   value: formatWorkoutDuration(workout.duration),
+                  textTheme: textTheme,
+                  colorScheme: colorScheme,
                 ),
               ],
             ),
@@ -315,24 +291,15 @@ class _LatestWorkoutCard extends StatelessWidget {
       ),
     );
   }
-}
 
-class _WorkoutSummaryItem extends StatelessWidget {
-  const _WorkoutSummaryItem({
-    required this.icon,
-    required this.label,
-    required this.value,
-  });
-
-  final IconData icon;
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    final colorScheme = Theme.of(context).colorScheme;
-
+  /// Costruisce una singola coppia icona + etichetta/valore usata nel riepilogo dell'ultima attività.
+  Widget _summaryMetric({
+    required IconData icon,
+    required String label,
+    required String value,
+    required TextTheme textTheme,
+    required ColorScheme colorScheme,
+  }) {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -355,81 +322,7 @@ class _WorkoutSummaryItem extends StatelessWidget {
   }
 }
 
-class _EmptyRecentActivityCard extends StatelessWidget {
-  const _EmptyRecentActivityCard();
-
-  @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Icon(Icons.directions_run_outlined, size: 32),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Nessuna attività registrata',
-                    style: textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 8),
-                  const Text('Avvia la tua prima attività.'),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _RecentActivityLoadingCard extends StatelessWidget {
-  const _RecentActivityLoadingCard();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Card(
-      child: Padding(
-        padding: EdgeInsets.all(24),
-        child: Center(child: CircularProgressIndicator()),
-      ),
-    );
-  }
-}
-
-class _RecentActivityErrorCard extends StatelessWidget {
-  const _RecentActivityErrorCard();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Card(
-      child: Padding(
-        padding: EdgeInsets.all(16),
-        child: Text('Impossibile caricare l\'attività recente.'),
-      ),
-    );
-  }
-}
-
-Future<double?> _showWeeklyGoalDialog({
-  required BuildContext context,
-  double? initialTargetMeters,
-}) {
-  return showDialog<double>(
-    context: context,
-    builder: (_) {
-      return _WeeklyGoalDialog(initialTargetMeters: initialTargetMeters);
-    },
-  );
-}
-
+/// Dialog modale per inserire o modificare l'obiettivo settimanale in chilometri.
 class _WeeklyGoalDialog extends StatefulWidget {
   const _WeeklyGoalDialog({this.initialTargetMeters});
 
@@ -439,54 +332,59 @@ class _WeeklyGoalDialog extends StatefulWidget {
   State<_WeeklyGoalDialog> createState() => _WeeklyGoalDialogState();
 }
 
+/// Stato del dialog obiettivo: gestisce il `TextEditingController` e la validazione dell'input.
 class _WeeklyGoalDialogState extends State<_WeeklyGoalDialog> {
   late final TextEditingController _controller;
   String? _errorText;
 
-  bool get _isEditing => widget.initialTargetMeters != null;
-
+  /// Precompila il campo in km se si sta modificando un obiettivo esistente, rimuovendo zeri finali superflui.
   @override
   void initState() {
     super.initState();
-    final initialTargetMeters = widget.initialTargetMeters;
+    final meters = widget.initialTargetMeters;
     _controller = TextEditingController(
-      text: initialTargetMeters == null
+      text: meters == null
           ? ''
-          : _formatGoalInput(initialTargetMeters / 1000),
+          : (meters / 1000)
+                .toStringAsFixed(2)
+                .replaceFirst(RegExp(r'\.?0+$'), ''),
     );
   }
 
+  /// Rilascia il controller del campo di testo alla chiusura del dialog.
   @override
   void dispose() {
     _controller.dispose();
     super.dispose();
   }
 
+  /// Valida il valore inserito (accetta sia punto sia virgola decimale) e chiude il dialog restituendo i km.
   void _save() {
-    final errorText = _validateGoalKm(_controller.text);
-    if (errorText != null) {
-      setState(() {
-        _errorText = errorText;
-      });
+    final input = _controller.text.trim();
+    if (input.isEmpty) {
+      setState(() => _errorText = 'Inserisci una distanza in km.');
       return;
     }
 
-    final targetKm = _parseGoalKm(_controller.text);
-    if (targetKm == null) {
-      setState(() {
-        _errorText = 'Inserisci una distanza valida.';
-      });
+    final targetKm = double.tryParse(input.replaceAll(',', '.'));
+    if (targetKm == null || !targetKm.isFinite) {
+      setState(() => _errorText = 'Inserisci una distanza valida.');
+      return;
+    }
+    if (targetKm <= 0) {
+      setState(() => _errorText = 'Inserisci una distanza maggiore di 0.');
       return;
     }
 
     Navigator.of(context).pop(targetKm);
   }
 
+  /// Costruisce `AlertDialog` con campo numerico decimale e pulsanti `Annulla`/`Salva`.
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
       title: Text(
-        _isEditing
+        widget.initialTargetMeters != null
             ? 'Modifica obiettivo settimanale'
             : 'Imposta obiettivo settimanale',
       ),
@@ -502,9 +400,7 @@ class _WeeklyGoalDialogState extends State<_WeeklyGoalDialog> {
         ),
         onChanged: (_) {
           if (_errorText != null) {
-            setState(() {
-              _errorText = null;
-            });
+            setState(() => _errorText = null);
           }
         },
         onSubmitted: (_) => _save(),
@@ -518,30 +414,4 @@ class _WeeklyGoalDialogState extends State<_WeeklyGoalDialog> {
       ],
     );
   }
-}
-
-String? _validateGoalKm(String? value) {
-  final input = value?.trim() ?? '';
-  if (input.isEmpty) {
-    return 'Inserisci una distanza in km.';
-  }
-
-  final targetKm = _parseGoalKm(input);
-  if (targetKm == null || !targetKm.isFinite) {
-    return 'Inserisci una distanza valida.';
-  }
-  if (targetKm <= 0) {
-    return 'Inserisci una distanza maggiore di 0.';
-  }
-
-  return null;
-}
-
-double? _parseGoalKm(String value) {
-  return double.tryParse(value.trim().replaceAll(',', '.'));
-}
-
-String _formatGoalInput(double kilometers) {
-  final fixed = kilometers.toStringAsFixed(2);
-  return fixed.replaceFirst(RegExp(r'\.?0+$'), '');
 }

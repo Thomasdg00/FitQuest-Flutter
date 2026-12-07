@@ -1,6 +1,7 @@
 import '../../domain/workout/workout.dart';
 import 'weekly_goal.dart';
 
+/// Risultato calcolato dell'avanzamento verso l'obiettivo settimanale corrente.
 class WeeklyGoalProgress {
   const WeeklyGoalProgress({
     required this.weekStartDate,
@@ -21,12 +22,15 @@ class WeeklyGoalProgress {
   final bool hasGoal;
 }
 
+/// Calcola il lunedì (mezzanotte locale) della settimana a cui appartiene `date`.
 DateTime weekStartFor(DateTime date) {
   final local = date.toLocal();
   final localDate = DateTime(local.year, local.month, local.day);
   return localDate.subtract(Duration(days: local.weekday - DateTime.monday));
 }
 
+/// Calcola il progresso settimanale sommando la distanza delle attività comprese tra lunedì e domenica.
+/// Restituisce rapporto normalizzato tra `0.0` e `1.0`, distanza residua e stato di completamento.
 WeeklyGoalProgress calculateWeeklyGoalProgress({
   required DateTime today,
   required WeeklyGoal? goal,
@@ -66,6 +70,7 @@ WeeklyGoalProgress calculateWeeklyGoalProgress({
   );
 }
 
+/// Verifica se `startedAt` (convertito in ora locale) ricade nell'intervallo `[weekStart, weekEnd)`.
 bool _isInWeek(DateTime startedAt, DateTime weekStart, DateTime weekEnd) {
   final local = startedAt.toLocal();
   return !local.isBefore(weekStart) && local.isBefore(weekEnd);

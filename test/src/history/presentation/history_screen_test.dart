@@ -2,10 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:fitquest/src/data/workout/workout_repository_provider.dart';
+import 'package:fitquest/src/data/workout/drift_workout_repository.dart';
 import 'package:fitquest/src/domain/workout/route_point.dart';
 import 'package:fitquest/src/domain/workout/workout.dart';
-import 'package:fitquest/src/domain/workout/workout_repository.dart';
 import 'package:fitquest/src/history/presentation/history_screen.dart';
 import 'package:fitquest/src/history/presentation/workout_detail_screen.dart';
 import 'package:fitquest/src/map/presentation/tracking_map.dart';
@@ -304,7 +303,7 @@ Future<void> _pumpWithRepository(
   await tester.pump();
 }
 
-class FakeWorkoutRepository implements WorkoutRepository {
+class FakeWorkoutRepository implements DriftWorkoutRepository {
   FakeWorkoutRepository({
     List<Workout> workouts = const [],
     Map<int, List<RoutePoint>> routePointsByWorkoutId = const {},

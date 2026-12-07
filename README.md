@@ -23,7 +23,7 @@ La versione Flutter permette di:
 
 La navigazione principale è composta da tre sezioni:
 
-* **Inizio**
+* **Home**
 * **Attività**
 * **Cronologia**
 

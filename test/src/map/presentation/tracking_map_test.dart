@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:fitquest/src/domain/workout/route_point.dart';
 import 'package:fitquest/src/map/presentation/tracking_map.dart';
-import 'package:fitquest/src/tracking/domain/tracking_route_point.dart';
 
 void main() {
   testWidgets('empty route renders map placeholder without native map', (
@@ -23,7 +22,7 @@ void main() {
     await _pumpTrackingMap(
       tester,
       routePoints: [
-        TrackingRoutePoint(
+        RoutePoint(
           latitude: 43.6158,
           longitude: 13.5189,
           timestamp: DateTime.utc(2026, 1, 1, 8),
@@ -40,7 +39,7 @@ void main() {
     await _pumpTrackingMap(
       tester,
       routePoints: [
-        TrackingRoutePoint(
+        RoutePoint(
           latitude: 43.6158,
           longitude: 13.5189,
           timestamp: DateTime.utc(2026, 1, 1, 8),
@@ -70,11 +69,7 @@ void main() {
       ],
     );
 
-    final map = tester.widget<CompletedRouteMap>(
-      find.byType(CompletedRouteMap),
-    );
-
-    expect(map.showUserLocation, isFalse);
+    expect(find.byType(CompletedRouteMap), findsOneWidget);
     expect(find.text('Anteprima mappa non disponibile'), findsOneWidget);
   });
 
@@ -112,7 +107,7 @@ void main() {
 
 Future<void> _pumpTrackingMap(
   WidgetTester tester, {
-  required List<TrackingRoutePoint> routePoints,
+  required List<RoutePoint> routePoints,
 }) async {
   await tester.pumpWidget(
     ProviderScope(

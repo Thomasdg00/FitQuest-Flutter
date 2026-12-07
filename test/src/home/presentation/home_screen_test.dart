@@ -2,13 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:fitquest/src/data/workout/workout_repository_provider.dart';
+import 'package:fitquest/src/data/goals/drift_weekly_goal_repository.dart';
+import 'package:fitquest/src/data/workout/drift_workout_repository.dart';
 import 'package:fitquest/src/domain/workout/route_point.dart';
 import 'package:fitquest/src/domain/workout/workout.dart';
-import 'package:fitquest/src/domain/workout/workout_repository.dart';
-import 'package:fitquest/src/goals/application/weekly_goal_providers.dart';
 import 'package:fitquest/src/goals/domain/weekly_goal.dart';
-import 'package:fitquest/src/goals/domain/weekly_goal_repository.dart';
 import 'package:fitquest/src/home/application/home_providers.dart';
 import 'package:fitquest/src/home/presentation/home_screen.dart';
 
@@ -300,7 +298,7 @@ Future<void> _openGoalDialog(WidgetTester tester, String buttonLabel) async {
   await tester.pump();
 }
 
-class FakeWeeklyGoalRepository implements WeeklyGoalRepository {
+class FakeWeeklyGoalRepository implements DriftWeeklyGoalRepository {
   FakeWeeklyGoalRepository({List<WeeklyGoal> goals = const []})
     : goals = [...goals];
 
@@ -329,7 +327,7 @@ class FakeWeeklyGoalRepository implements WeeklyGoalRepository {
   }
 }
 
-class FakeWorkoutRepository implements WorkoutRepository {
+class FakeWorkoutRepository implements DriftWorkoutRepository {
   FakeWorkoutRepository({this.workouts = const []});
 
   final List<Workout> workouts;

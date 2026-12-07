@@ -1,8 +1,18 @@
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 part 'app_database.g.dart';
 
+// ponytail: provider colocated with AppDatabase instead of a separate 9-line file.
+/// Provider singleton del database SQLite locale, chiuso automaticamente al dispose dello scope.
+final appDatabaseProvider = Provider<AppDatabase>((ref) {
+  final database = AppDatabase();
+  ref.onDispose(database.close);
+  return database;
+});
+
+/// Tabella Drift `workouts` per i riepiloghi delle attività completate.
 class WorkoutRecords extends Table {
   @override
   String get tableName => 'workouts';
@@ -13,6 +23,7 @@ class WorkoutRecords extends Table {
   RealColumn get distanceMeters => real()();
 }
 
+/// Tabella Drift `route_points` per i punti GPS collegati a un workout con `ON DELETE CASCADE`.
 class RoutePointRecords extends Table {
   @override
   String get tableName => 'route_points';
@@ -26,6 +37,7 @@ class RoutePointRecords extends Table {
   DateTimeColumn get timestamp => dateTime()();
 }
 
+/// Tabella Drift `weekly_goals` per gli obiettivi settimanali di distanza.
 class WeeklyGoalRecords extends Table {
   @override
   String get tableName => 'weekly_goals';
@@ -35,15 +47,21 @@ class WeeklyGoalRecords extends Table {
   RealColumn get targetDistanceMeters => real()();
 }
 
+/// Database SQLite locale dell'app gestito tramite Drift.
 @DriftDatabase(tables: [WorkoutRecords, RoutePointRecords, WeeklyGoalRecords])
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor]) : super(executor ?? _openConnection());
 
+  /// Costruttore dedicato ai test con executor in-memory.
   AppDatabase.forTesting(super.executor);
 
+  /// Versione corrente dello schema del database.
   @override
   int get schemaVersion => 3;
 
+  /// Strategia di creazione e migrazione dello schema.
+  /// Attiva sempre `PRAGMA foreign_keys = ON`, crea le tabelle da zero e gestisce gli upgrade da v1/v2 a v3
+  /// ripulendo eventuali punti orfani prima di applicare il vincolo `ON DELETE CASCADE`.
   @override
   MigrationStrategy get migration {
     return MigrationStrategy(
@@ -73,6 +91,7 @@ class AppDatabase extends _$AppDatabase {
   }
 }
 
+/// Apre la connessione SQLite persistente denominata `fitquest`.
 QueryExecutor _openConnection() {
   return driftDatabase(name: 'fitquest');
 }

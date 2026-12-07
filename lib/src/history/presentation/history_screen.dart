@@ -6,9 +6,11 @@ import '../application/history_providers.dart';
 import 'workout_detail_screen.dart';
 import 'workout_formatters.dart';
 
+/// Schermata della cronologia che elenca tutte le attività salvate in locale.
 class HistoryScreen extends ConsumerWidget {
   const HistoryScreen({super.key});
 
+  /// Osserva `workoutHistoryProvider` e mostra la lista delle attività, lo stato vuoto o un errore.
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final workouts = ref.watch(workoutHistoryProvider);
@@ -40,9 +42,11 @@ class HistoryScreen extends ConsumerWidget {
   }
 }
 
+/// Stato vuoto mostrato quando non è ancora presente alcuna attività registrata.
 class _EmptyHistoryState extends StatelessWidget {
   const _EmptyHistoryState();
 
+  /// Costruisce il messaggio centrato con icona cronologia.
   @override
   Widget build(BuildContext context) {
     return const Center(
@@ -66,11 +70,13 @@ class _EmptyHistoryState extends StatelessWidget {
   }
 }
 
+/// Singola riga della cronologia con data, durata, distanza e navigazione al dettaglio attività.
 class _WorkoutListItem extends StatelessWidget {
   const _WorkoutListItem({required this.workout});
 
   final Workout workout;
 
+  /// Costruisce il `ListTile` che apre `WorkoutDetailScreen` al tap.
   @override
   Widget build(BuildContext context) {
     return ListTile(

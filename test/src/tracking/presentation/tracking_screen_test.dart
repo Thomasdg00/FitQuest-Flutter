@@ -4,17 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:fitquest/src/data/workout/workout_repository_provider.dart';
+import 'package:fitquest/src/data/workout/drift_workout_repository.dart';
 import 'package:fitquest/src/domain/workout/route_point.dart';
 import 'package:fitquest/src/domain/workout/workout.dart';
-import 'package:fitquest/src/domain/workout/workout_repository.dart';
 import 'package:fitquest/src/history/application/history_providers.dart';
 import 'package:fitquest/src/map/presentation/tracking_map.dart';
 import 'package:fitquest/src/tracking/application/tracking_providers.dart';
-import 'package:fitquest/src/tracking/application/tracking_save_result.dart';
 import 'package:fitquest/src/tracking/application/tracking_state.dart';
-import 'package:fitquest/src/tracking/domain/location_fix.dart';
-import 'package:fitquest/src/tracking/domain/location_tracker.dart';
+import 'package:fitquest/src/tracking/data/geolocator_location_tracker.dart';
 import 'package:fitquest/src/tracking/presentation/tracking_screen.dart';
 
 const _trackingStatusTextKey = Key('tracking-status-text');
@@ -199,13 +196,13 @@ void main() {
     await _addLocationAndPumpUntilVisible(
       tester,
       tracker,
-      _kilometerLocationFix(0),
+      _kilometerRoutePoint(0),
       () => _trackingMapPointCount(tester) == 1,
     );
     await _addLocationAndPumpUntilVisible(
       tester,
       tracker,
-      _kilometerLocationFix(1),
+      _kilometerRoutePoint(1),
       () => find.text('1,20 km').evaluate().isNotEmpty,
     );
 
@@ -335,9 +332,9 @@ void main() {
 
     final notifier = container.read(trackingControllerProvider.notifier);
 
-    final result = await notifier.stopAndSave();
+    final message = await notifier.stopAndSave();
 
-    expect(result.status, TrackingSaveStatus.notSaved);
+    expect(message, 'Nessuna attività attiva da salvare.');
     expect(
       container.read(trackingControllerProvider).status,
       TrackingStatus.stopped,
@@ -357,11 +354,9 @@ void main() {
     await notifier.start();
     tracker.addPosition(_locationFix(0));
     tracker.addPosition(_locationFix(1));
-    final result = await notifier.stopAndSave();
+    final message = await notifier.stopAndSave();
 
-    expect(result.status, TrackingSaveStatus.saved);
-    expect(result.workoutId, 1);
-    expect(result.routePointCount, 2);
+    expect(message, 'Attività salvata.');
     expect(repository.workouts, hasLength(1));
     expect(repository.workouts.single.startedAt.isUtc, isTrue);
     expect(repository.routePoints, hasLength(2));
@@ -400,10 +395,9 @@ void main() {
     final notifier = container.read(trackingControllerProvider.notifier);
 
     await notifier.start();
-    final result = await notifier.stopAndSave();
+    final message = await notifier.stopAndSave();
 
-    expect(result.status, TrackingSaveStatus.notSaved);
-    expect(result.message, 'Attività vuota non salvata.');
+    expect(message, 'Attività vuota non salvata.');
     expect(repository.workouts, isEmpty);
     expect(repository.routePoints, isEmpty);
   });
@@ -419,10 +413,9 @@ void main() {
 
     await notifier.start();
     tracker.addPosition(_locationFix(0));
-    final result = await notifier.stopAndSave();
+    final message = await notifier.stopAndSave();
 
-    expect(result.status, TrackingSaveStatus.failed);
-    expect(result.message, 'Impossibile salvare l\'attività.');
+    expect(message, 'Impossibile salvare l\'attività.');
     expect(
       container.read(trackingControllerProvider).status,
       TrackingStatus.stopped,
@@ -432,7 +425,7 @@ void main() {
 
 Future<FakeLocationTracker> _pumpTrackingScreen(
   WidgetTester tester, {
-  WorkoutRepository? repository,
+  DriftWorkoutRepository? repository,
   DateTime Function()? clock,
 }) async {
   final tracker = FakeLocationTracker();
@@ -447,7 +440,7 @@ Future<FakeLocationTracker> _pumpTrackingScreen(
         if (repository != null)
           workoutRepositoryProvider.overrideWithValue(repository),
       ],
-      child: const MaterialApp(home: TrackingScreen(showHistoryButton: false)),
+      child: const MaterialApp(home: TrackingScreen()),
     ),
   );
   await tester.pump();
@@ -455,7 +448,7 @@ Future<FakeLocationTracker> _pumpTrackingScreen(
 }
 
 ProviderContainer _trackingContainer({
-  required WorkoutRepository repository,
+  required DriftWorkoutRepository repository,
   FakeLocationTracker? locationTracker,
 }) {
   final tracker = locationTracker ?? FakeLocationTracker();
@@ -487,7 +480,7 @@ Future<void> _tapAndPumpUntilVisible(
 Future<void> _addLocationAndPumpUntilVisible(
   WidgetTester tester,
   FakeLocationTracker tracker,
-  LocationFix position,
+  RoutePoint position,
   Object expected, {
   int maxPumps = 10,
 }) async {
@@ -540,16 +533,16 @@ int _trackingMapPointCount(WidgetTester tester) {
       .length;
 }
 
-LocationFix _locationFix(int index) {
-  return LocationFix(
+RoutePoint _locationFix(int index) {
+  return RoutePoint(
     latitude: 43.6158 + (index * 0.0002),
     longitude: 13.5189 + (index * 0.0002),
     timestamp: DateTime.utc(2026, 1, 1, 8, index),
   );
 }
 
-LocationFix _kilometerLocationFix(int index) {
-  return LocationFix(
+RoutePoint _kilometerRoutePoint(int index) {
+  return RoutePoint(
     latitude: 0,
     longitude: index == 0 ? 0 : 0.0108,
     timestamp: DateTime.utc(2026, 1, 1, 9, index),
@@ -607,16 +600,16 @@ String? _feedbackText(WidgetTester tester) {
   return null;
 }
 
-class FakeLocationTracker implements LocationTracker {
+class FakeLocationTracker implements GeolocatorLocationTracker {
   FakeLocationTracker() {
-    _positions = StreamController<LocationFix>.broadcast(
+    _positions = StreamController<RoutePoint>.broadcast(
       sync: true,
       onListen: () => listenCount += 1,
       onCancel: () => cancelCount += 1,
     );
   }
 
-  late final StreamController<LocationFix> _positions;
+  late final StreamController<RoutePoint> _positions;
   int listenCount = 0;
   int cancelCount = 0;
 
@@ -631,11 +624,11 @@ class FakeLocationTracker implements LocationTracker {
   }
 
   @override
-  Stream<LocationFix> get positionStream {
+  Stream<RoutePoint> get positionStream {
     return _positions.stream;
   }
 
-  void addPosition(LocationFix position) {
+  void addPosition(RoutePoint position) {
     _positions.add(position);
   }
 
@@ -644,7 +637,7 @@ class FakeLocationTracker implements LocationTracker {
   }
 }
 
-class FakeWorkoutRepository implements WorkoutRepository {
+class FakeWorkoutRepository implements DriftWorkoutRepository {
   FakeWorkoutRepository({this.failInserts = false});
 
   final bool failInserts;

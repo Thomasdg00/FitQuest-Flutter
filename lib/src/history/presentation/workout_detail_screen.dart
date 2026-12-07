@@ -1,24 +1,39 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../data/workout/workout_repository_provider.dart';
-import '../../domain/workout/route_point.dart';
+import '../../data/workout/drift_workout_repository.dart';
 import '../../domain/workout/workout.dart';
 import '../../map/presentation/tracking_map.dart';
 import '../application/history_providers.dart';
 import 'workout_formatters.dart';
 
+/// Schermata di dettaglio di una singola attività con riepilogo metriche, mappa del percorso ed eliminazione.
 class WorkoutDetailScreen extends ConsumerWidget {
   const WorkoutDetailScreen({required this.workout, super.key});
 
   final Workout workout;
 
+  /// Carica i punti del percorso tramite `workoutRoutePointsProvider` e costruisce riepilogo e mappa.
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final workoutId = workout.id;
     final routePoints = workoutId == null
         ? null
         : ref.watch(workoutRoutePointsProvider(workoutId));
+    final textTheme = Theme.of(context).textTheme;
+
+    Widget summaryRow(String label, String value) => Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(width: 88, child: Text(label, style: textTheme.labelLarge)),
+          Expanded(child: Text(value)),
+        ],
+      ),
+    );
+
+    const emptyRouteText = Text('Nessun percorso salvato per questa attività.');
 
     return Scaffold(
       appBar: AppBar(
@@ -36,30 +51,34 @@ class WorkoutDetailScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.all(24),
         children: [
-          _SummarySection(workout: workout),
-          const SizedBox(height: 24),
           Text(
-            'Percorso salvato',
-            style: Theme.of(context).textTheme.titleMedium,
+            formatWorkoutDateTime(workout.startedAt),
+            style: textTheme.headlineSmall,
           ),
+          const SizedBox(height: 16),
+          summaryRow('Durata', formatWorkoutDuration(workout.duration)),
+          summaryRow('Distanza', formatWorkoutDistance(workout.distanceMeters)),
+          const SizedBox(height: 24),
+          Text('Percorso salvato', style: textTheme.titleMedium),
           const SizedBox(height: 12),
           if (routePoints == null)
-            const _EmptyRouteState(
-              message: 'Nessun percorso salvato per questa attività.',
-            )
+            emptyRouteText
           else
             routePoints.when(
-              data: (points) => _RoutePointSection(points: points),
+              data: (points) => points.isEmpty
+                  ? emptyRouteText
+                  : CompletedRouteMap(routePoints: points),
               loading: () => const Center(child: CircularProgressIndicator()),
-              error: (error, stackTrace) {
-                return const Text('Impossibile caricare il percorso salvato.');
-              },
+              error: (_, _) =>
+                  const Text('Impossibile caricare il percorso salvato.'),
             ),
         ],
       ),
     );
   }
 
+  /// Chiede conferma tramite dialog, elimina l'attività su DB, invalida i provider di cronologia e torna indietro.
+  /// In caso di errore resta sulla schermata e mostra una `SnackBar` di avviso.
   Future<void> _confirmDelete(
     BuildContext context,
     WidgetRef ref,
@@ -67,26 +86,24 @@ class WorkoutDetailScreen extends ConsumerWidget {
   ) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('Eliminare attività?'),
-          content: const Text(
-            'Questa operazione eliminerà anche il percorso salvato.',
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Eliminare attività?'),
+        content: const Text(
+          'Questa operazione eliminerà anche il percorso salvato.',
+        ),
+        actions: [
+          TextButton(
+            key: const Key('cancel-delete-workout-button'),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Annulla'),
           ),
-          actions: [
-            TextButton(
-              key: const Key('cancel-delete-workout-button'),
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Annulla'),
-            ),
-            FilledButton(
-              key: const Key('confirm-delete-workout-button'),
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('Elimina'),
-            ),
-          ],
-        );
-      },
+          FilledButton(
+            key: const Key('confirm-delete-workout-button'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Elimina'),
+          ),
+        ],
+      ),
     );
 
     if (confirmed != true || !context.mounted) {
@@ -101,102 +118,16 @@ class WorkoutDetailScreen extends ConsumerWidget {
       ref.invalidate(workoutHistoryProvider);
       ref.invalidate(workoutRoutePointsProvider(workoutId));
 
-      if (!context.mounted) {
-        return;
-      }
-
+      if (!context.mounted) return;
       navigator.pop();
       messenger.showSnackBar(
         const SnackBar(content: Text('Attività eliminata.')),
       );
     } catch (_) {
-      if (!context.mounted) {
-        return;
-      }
-
+      if (!context.mounted) return;
       messenger.showSnackBar(
         const SnackBar(content: Text("Impossibile eliminare l'attività.")),
       );
     }
-  }
-}
-
-class _SummarySection extends StatelessWidget {
-  const _SummarySection({required this.workout});
-
-  final Workout workout;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          formatWorkoutDateTime(workout.startedAt),
-          style: Theme.of(context).textTheme.headlineSmall,
-        ),
-        const SizedBox(height: 16),
-        _SummaryRow(
-          label: 'Durata',
-          value: formatWorkoutDuration(workout.duration),
-        ),
-        _SummaryRow(
-          label: 'Distanza',
-          value: formatWorkoutDistance(workout.distanceMeters),
-        ),
-      ],
-    );
-  }
-}
-
-class _SummaryRow extends StatelessWidget {
-  const _SummaryRow({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 88,
-            child: Text(label, style: Theme.of(context).textTheme.labelLarge),
-          ),
-          Expanded(child: Text(value)),
-        ],
-      ),
-    );
-  }
-}
-
-class _RoutePointSection extends StatelessWidget {
-  const _RoutePointSection({required this.points});
-
-  final List<RoutePoint> points;
-
-  @override
-  Widget build(BuildContext context) {
-    if (points.isEmpty) {
-      return const _EmptyRouteState(
-        message: 'Nessun percorso salvato per questa attività.',
-      );
-    }
-
-    return CompletedRouteMap(routePoints: points);
-  }
-}
-
-class _EmptyRouteState extends StatelessWidget {
-  const _EmptyRouteState({required this.message});
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(message);
   }
 }

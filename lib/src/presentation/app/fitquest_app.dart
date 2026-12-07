@@ -6,9 +6,11 @@ import '../../history/presentation/history_screen.dart';
 import '../../home/presentation/home_screen.dart';
 import '../../tracking/presentation/tracking_screen.dart';
 
+/// Widget radice dell'applicazione FitQuest.
 class FitQuestApp extends StatelessWidget {
   const FitQuestApp({super.key});
 
+  /// Configura `MaterialApp` con tema Material 3, localizzazione italiana e shell principale.
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -28,16 +30,20 @@ class FitQuestApp extends StatelessWidget {
   }
 }
 
+/// Contenitore principale con barra di navigazione inferiore a tre sezioni.
 class FitQuestShell extends StatefulWidget {
   const FitQuestShell({super.key});
 
+  /// Crea lo stato della shell di navigazione.
   @override
   State<FitQuestShell> createState() => _FitQuestShellState();
 }
 
+/// Stato della shell che mantiene l'indice della tab selezionata.
 class _FitQuestShellState extends State<FitQuestShell> {
   var _selectedIndex = 0;
 
+  /// Costruisce lo `Scaffold` con la schermata attiva e la `NavigationBar`.
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -66,16 +72,18 @@ class _FitQuestShellState extends State<FitQuestShell> {
     );
   }
 
+  /// Aggiorna la sezione attiva nella barra di navigazione.
   void _selectDestination(int index) {
     setState(() {
       _selectedIndex = index;
     });
   }
 
+  /// Restituisce la schermata corrispondente all'indice selezionato (Home, Attività, Cronologia).
   Widget _screenFor(int index) {
     return switch (index) {
       0 => HomeScreen(onStartTracking: () => _selectDestination(1)),
-      1 => const TrackingScreen(showHistoryButton: false),
+      1 => const TrackingScreen(),
       _ => const HistoryScreen(),
     };
   }

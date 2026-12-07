@@ -1,26 +1,33 @@
 import 'package:geolocator/geolocator.dart';
 
-import '../domain/location_fix.dart';
-import '../domain/location_tracker.dart';
+import '../../domain/workout/route_point.dart';
 
-class GeolocatorLocationTracker implements LocationTracker {
+/// Esito del controllo di disponibilità del GPS e dei relativi permessi di localizzazione.
+enum LocationTrackingAvailability {
+  available,
+  serviceDisabled,
+  permissionDenied,
+  permissionDeniedForever,
+  unavailable,
+}
+
+// ponytail: concrete tracker without single-impl LocationTracker interface.
+/// Wrapper su `Geolocator` per verificare permessi GPS ed esporre lo stream di `RoutePoint`.
+class GeolocatorLocationTracker {
   const GeolocatorLocationTracker();
 
-  @override
+  /// Verifica se il servizio GPS è attivo e controlla lo stato attuale del permesso di posizione.
   Future<LocationTrackingAvailability> checkAvailability() async {
-    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
-    if (!serviceEnabled) {
+    if (!await Geolocator.isLocationServiceEnabled()) {
       return LocationTrackingAvailability.serviceDisabled;
     }
 
-    final permission = await Geolocator.checkPermission();
-    return _mapPermission(permission);
+    return _mapPermission(await Geolocator.checkPermission());
   }
 
-  @override
+  /// Richiede il permesso di posizione in foreground se attualmente negato (e GPS attivo).
   Future<LocationTrackingAvailability> requestPermission() async {
-    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
-    if (!serviceEnabled) {
+    if (!await Geolocator.isLocationServiceEnabled()) {
       return LocationTrackingAvailability.serviceDisabled;
     }
 
@@ -32,36 +39,34 @@ class GeolocatorLocationTracker implements LocationTracker {
     return _mapPermission(permission);
   }
 
-  @override
-  Stream<LocationFix> get positionStream {
+  /// Espone lo stream continuo di posizioni GPS (accuratezza massima, filtro 5 metri) convertite in `RoutePoint` UTC.
+  Stream<RoutePoint> get positionStream {
     return Geolocator.getPositionStream(
       locationSettings: const LocationSettings(
         accuracy: LocationAccuracy.best,
         distanceFilter: 5,
       ),
-    ).map(_toLocationFix);
+    ).map(
+      (position) => RoutePoint(
+        latitude: position.latitude,
+        longitude: position.longitude,
+        timestamp: position.timestamp.toUtc(),
+      ),
+    );
   }
 
+  /// Traduce `LocationPermission` di Geolocator nel corrispondente valore di `LocationTrackingAvailability`.
   static LocationTrackingAvailability _mapPermission(
     LocationPermission permission,
   ) {
     return switch (permission) {
       LocationPermission.always ||
       LocationPermission.whileInUse => LocationTrackingAvailability.available,
-      LocationPermission.denied =>
+      LocationPermission.denied ||
+      LocationPermission.unableToDetermine =>
         LocationTrackingAvailability.permissionDenied,
       LocationPermission.deniedForever =>
         LocationTrackingAvailability.permissionDeniedForever,
-      LocationPermission.unableToDetermine =>
-        LocationTrackingAvailability.permissionDenied,
     };
-  }
-
-  static LocationFix _toLocationFix(Position position) {
-    return LocationFix(
-      latitude: position.latitude,
-      longitude: position.longitude,
-      timestamp: position.timestamp.toUtc(),
-    );
   }
 }

@@ -1,16 +1,23 @@
 import 'package:drift/drift.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/workout/route_point.dart';
 import '../../domain/workout/workout.dart';
-import '../../domain/workout/workout_repository.dart';
 import '../local/app_database.dart';
 
-class DriftWorkoutRepository implements WorkoutRepository {
+// ponytail: concrete repository without single-impl interface or separate provider file.
+/// Provider del repository Drift per attività e percorsi.
+final workoutRepositoryProvider = Provider<DriftWorkoutRepository>((ref) {
+  return DriftWorkoutRepository(ref.watch(appDatabaseProvider));
+});
+
+/// Repository locale per operazioni CRUD su attività (`workouts`) e punti GPS (`route_points`).
+class DriftWorkoutRepository {
   DriftWorkoutRepository(this._database);
 
   final AppDatabase _database;
 
-  @override
+  /// Inserisce un'attività nel database normalizzando `startedAt` in UTC e restituisce l'ID generato.
   Future<int> insertWorkout(Workout workout) {
     return _database
         .into(_database.workoutRecords)
@@ -23,7 +30,7 @@ class DriftWorkoutRepository implements WorkoutRepository {
         );
   }
 
-  @override
+  /// Inserisce in batch tutti i punti GPS forniti; non fa nulla se la lista è vuota.
   Future<void> insertRoutePoints(List<RoutePoint> routePoints) async {
     if (routePoints.isEmpty) {
       return;
@@ -37,7 +44,8 @@ class DriftWorkoutRepository implements WorkoutRepository {
     });
   }
 
-  @override
+  /// Salva attività e relativi punti percorso in un'unica transazione atomica.
+  /// Inserisce prima il workout per ottenere il `workoutId`, poi genera e inserisce i punti associati.
   Future<int> saveWorkoutWithRoutePoints(
     Workout workout,
     List<RoutePoint> Function(int workoutId) routePointsForWorkout,
@@ -49,7 +57,7 @@ class DriftWorkoutRepository implements WorkoutRepository {
     });
   }
 
-  @override
+  /// Recupera tutte le attività salvate ordinate dalla più recente alla più vecchia.
   Future<List<Workout>> getWorkouts() async {
     final query = _database.select(_database.workoutRecords)
       ..orderBy([
@@ -61,7 +69,7 @@ class DriftWorkoutRepository implements WorkoutRepository {
     return rows.map(_toWorkout).toList(growable: false);
   }
 
-  @override
+  /// Recupera tutti i punti GPS di una specifica attività ordinati cronologicamente per `timestamp`.
   Future<List<RoutePoint>> getRoutePointsForWorkout(int workoutId) async {
     final query = _database.select(_database.routePointRecords)
       ..where((table) => table.workoutId.equals(workoutId))
@@ -71,18 +79,14 @@ class DriftWorkoutRepository implements WorkoutRepository {
     return rows.map(_toRoutePoint).toList(growable: false);
   }
 
-  @override
-  Future<void> deleteWorkout(int workoutId) {
-    return _database.transaction(() async {
-      await (_database.delete(
-        _database.routePointRecords,
-      )..where((table) => table.workoutId.equals(workoutId))).go();
-      await (_database.delete(
-        _database.workoutRecords,
-      )..where((table) => table.id.equals(workoutId))).go();
-    });
+  /// Elimina un'attività per ID; i relativi punti percorso vengono rimossi tramite `ON DELETE CASCADE`.
+  Future<void> deleteWorkout(int workoutId) async {
+    await (_database.delete(
+      _database.workoutRecords,
+    )..where((table) => table.id.equals(workoutId))).go();
   }
 
+  /// Converte una riga `WorkoutRecord` di Drift nel modello di dominio `Workout`.
   static Workout _toWorkout(WorkoutRecord row) {
     return Workout(
       id: row.id,
@@ -92,6 +96,7 @@ class DriftWorkoutRepository implements WorkoutRepository {
     );
   }
 
+  /// Converte una riga `RoutePointRecord` di Drift nel modello di dominio `RoutePoint`.
   static RoutePoint _toRoutePoint(RoutePointRecord row) {
     return RoutePoint(
       id: row.id,
@@ -102,9 +107,10 @@ class DriftWorkoutRepository implements WorkoutRepository {
     );
   }
 
+  /// Converte un `RoutePoint` nel companion Drift pronto per l'inserimento.
   static RoutePointRecordsCompanion _toRoutePointCompanion(RoutePoint point) {
     return RoutePointRecordsCompanion.insert(
-      workoutId: point.workoutId,
+      workoutId: point.workoutId!,
       latitude: point.latitude,
       longitude: point.longitude,
       timestamp: point.timestamp.toUtc(),

@@ -3,14 +3,11 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fitquest/src/data/workout/workout_repository_provider.dart';
+import 'package:fitquest/src/data/workout/drift_workout_repository.dart';
 import 'package:fitquest/src/domain/workout/route_point.dart';
 import 'package:fitquest/src/domain/workout/workout.dart';
-import 'package:fitquest/src/domain/workout/workout_repository.dart';
 import 'package:fitquest/src/tracking/application/tracking_providers.dart';
-import 'package:fitquest/src/tracking/application/tracking_save_result.dart';
-import 'package:fitquest/src/tracking/domain/location_fix.dart';
-import 'package:fitquest/src/tracking/domain/location_tracker.dart';
+import 'package:fitquest/src/tracking/data/geolocator_location_tracker.dart';
 
 void main() {
   test(
@@ -27,7 +24,7 @@ void main() {
       expect(tracker.listenCount, 1);
 
       tracker.addPosition(
-        LocationFix(
+        RoutePoint(
           latitude: 43.6158,
           longitude: 13.5189,
           timestamp: DateTime.utc(2026, 1, 1, 8),
@@ -51,9 +48,9 @@ void main() {
       final container = _container(locationTracker: tracker);
       final notifier = container.read(trackingControllerProvider.notifier);
 
-      final result = await notifier.start();
+      final message = await notifier.start();
 
-      expect(result.availability, LocationTrackingAvailability.available);
+      expect(message, isNull);
       expect(tracker.checkAvailabilityCount, 1);
       expect(tracker.requestPermissionCount, 1);
       expect(tracker.listenCount, 1);
@@ -67,14 +64,14 @@ void main() {
 
     await notifier.start();
     tracker.addPosition(
-      LocationFix(
+      RoutePoint(
         latitude: 43.6158,
         longitude: 13.5189,
         timestamp: DateTime.utc(2026, 1, 1, 8),
       ),
     );
     tracker.addPosition(
-      LocationFix(
+      RoutePoint(
         latitude: 43.6160,
         longitude: 13.5191,
         timestamp: DateTime.utc(2026, 1, 1, 8, 0, 5),
@@ -94,7 +91,7 @@ void main() {
 
     await notifier.start();
     tracker.addPosition(
-      LocationFix(
+      RoutePoint(
         latitude: 43.6158,
         longitude: 13.5189,
         timestamp: DateTime.utc(2026, 1, 1, 8),
@@ -103,7 +100,7 @@ void main() {
 
     notifier.pause();
     tracker.addPosition(
-      LocationFix(
+      RoutePoint(
         latitude: 43.6160,
         longitude: 13.5191,
         timestamp: DateTime.utc(2026, 1, 1, 8, 0, 5),
@@ -112,7 +109,7 @@ void main() {
 
     notifier.resume();
     tracker.addPosition(
-      LocationFix(
+      RoutePoint(
         latitude: 43.6162,
         longitude: 13.5194,
         timestamp: DateTime.utc(2026, 1, 1, 8, 0, 10),
@@ -136,23 +133,23 @@ void main() {
 
     await notifier.start();
     tracker.addPosition(
-      LocationFix(
+      RoutePoint(
         latitude: 43.6158,
         longitude: 13.5189,
         timestamp: DateTime.utc(2026, 1, 1, 8),
       ),
     );
     tracker.addPosition(
-      LocationFix(
+      RoutePoint(
         latitude: 43.6160,
         longitude: 13.5191,
         timestamp: DateTime.utc(2026, 1, 1, 8, 0, 5),
       ),
     );
 
-    final result = await notifier.stopAndSave();
+    final message = await notifier.stopAndSave();
 
-    expect(result.status, TrackingSaveStatus.saved);
+    expect(message, 'Attività salvata.');
     expect(tracker.cancelCount, 1);
     expect(repository.workouts, hasLength(1));
     expect(repository.routePoints, hasLength(2));
@@ -170,9 +167,12 @@ void main() {
     final container = _container(locationTracker: tracker);
     final notifier = container.read(trackingControllerProvider.notifier);
 
-    final result = await notifier.start();
+    final message = await notifier.start();
 
-    expect(result.availability, LocationTrackingAvailability.permissionDenied);
+    expect(
+      message,
+      'Permesso di posizione negato. Concedi il permesso per tracciare il percorso.',
+    );
     expect(tracker.listenCount, 0);
     expect(
       container.read(trackingLocationMessageProvider),
@@ -187,9 +187,12 @@ void main() {
     final container = _container(locationTracker: tracker);
     final notifier = container.read(trackingControllerProvider.notifier);
 
-    final result = await notifier.start();
+    final message = await notifier.start();
 
-    expect(result.availability, LocationTrackingAvailability.serviceDisabled);
+    expect(
+      message,
+      'Servizio di posizione disattivato. Attiva il GPS per tracciare il percorso.',
+    );
     expect(tracker.requestPermissionCount, 0);
     expect(tracker.listenCount, 0);
     expect(
@@ -205,11 +208,11 @@ void main() {
     final container = _container(locationTracker: tracker);
     final notifier = container.read(trackingControllerProvider.notifier);
 
-    final result = await notifier.start();
+    final message = await notifier.start();
 
     expect(
-      result.availability,
-      LocationTrackingAvailability.permissionDeniedForever,
+      message,
+      'Permesso di posizione negato in modo permanente. Attivalo dalle impostazioni Android per tracciare il percorso.',
     );
     expect(tracker.requestPermissionCount, 0);
     expect(tracker.listenCount, 0);
@@ -236,7 +239,7 @@ void main() {
 
 ProviderContainer _container({
   FakeLocationTracker? locationTracker,
-  WorkoutRepository? repository,
+  DriftWorkoutRepository? repository,
 }) {
   final tracker = locationTracker ?? FakeLocationTracker();
   final container = ProviderContainer(
@@ -252,12 +255,12 @@ ProviderContainer _container({
   return container;
 }
 
-class FakeLocationTracker implements LocationTracker {
+class FakeLocationTracker implements GeolocatorLocationTracker {
   FakeLocationTracker({
     this.initialAvailability = LocationTrackingAvailability.available,
     LocationTrackingAvailability? requestedAvailability,
   }) : requestedAvailability = requestedAvailability ?? initialAvailability {
-    _positions = StreamController<LocationFix>.broadcast(
+    _positions = StreamController<RoutePoint>.broadcast(
       sync: true,
       onListen: () => listenCount += 1,
       onCancel: () => cancelCount += 1,
@@ -266,7 +269,7 @@ class FakeLocationTracker implements LocationTracker {
 
   final LocationTrackingAvailability initialAvailability;
   final LocationTrackingAvailability requestedAvailability;
-  late final StreamController<LocationFix> _positions;
+  late final StreamController<RoutePoint> _positions;
   int checkAvailabilityCount = 0;
   int requestPermissionCount = 0;
   int listenCount = 0;
@@ -285,11 +288,11 @@ class FakeLocationTracker implements LocationTracker {
   }
 
   @override
-  Stream<LocationFix> get positionStream {
+  Stream<RoutePoint> get positionStream {
     return _positions.stream;
   }
 
-  void addPosition(LocationFix position) {
+  void addPosition(RoutePoint position) {
     _positions.add(position);
   }
 
@@ -302,7 +305,7 @@ class FakeLocationTracker implements LocationTracker {
   }
 }
 
-class FakeWorkoutRepository implements WorkoutRepository {
+class FakeWorkoutRepository implements DriftWorkoutRepository {
   final workouts = <Workout>[];
   final routePoints = <RoutePoint>[];
   int _nextWorkoutId = 1;

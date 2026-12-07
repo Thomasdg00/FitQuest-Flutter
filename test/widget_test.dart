@@ -3,13 +3,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:fitquest/main.dart';
-import 'package:fitquest/src/data/workout/workout_repository_provider.dart';
+import 'package:fitquest/src/data/goals/drift_weekly_goal_repository.dart';
+import 'package:fitquest/src/data/workout/drift_workout_repository.dart';
 import 'package:fitquest/src/domain/workout/route_point.dart';
 import 'package:fitquest/src/domain/workout/workout.dart';
-import 'package:fitquest/src/domain/workout/workout_repository.dart';
-import 'package:fitquest/src/goals/application/weekly_goal_providers.dart';
 import 'package:fitquest/src/goals/domain/weekly_goal.dart';
-import 'package:fitquest/src/goals/domain/weekly_goal_repository.dart';
 import 'package:fitquest/src/home/application/home_providers.dart';
 import 'package:fitquest/src/map/presentation/tracking_map.dart';
 
@@ -48,7 +46,7 @@ void main() {
   });
 }
 
-class FakeWeeklyGoalRepository implements WeeklyGoalRepository {
+class FakeWeeklyGoalRepository implements DriftWeeklyGoalRepository {
   @override
   Future<WeeklyGoal?> getWeeklyGoalForWeek(DateTime weekStartDate) async {
     return null;
@@ -58,7 +56,7 @@ class FakeWeeklyGoalRepository implements WeeklyGoalRepository {
   Future<void> setWeeklyGoal(WeeklyGoal goal) async {}
 }
 
-class FakeWorkoutRepository implements WorkoutRepository {
+class FakeWorkoutRepository implements DriftWorkoutRepository {
   @override
   Future<int> insertWorkout(Workout workout) {
     throw UnimplementedError('Widget test does not insert workouts.');

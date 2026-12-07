@@ -1,15 +1,23 @@
 import 'package:drift/drift.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../local/app_database.dart';
 import '../../goals/domain/weekly_goal.dart';
-import '../../goals/domain/weekly_goal_repository.dart';
 
-class DriftWeeklyGoalRepository implements WeeklyGoalRepository {
+// ponytail: concrete repository without single-impl interface or separate provider file.
+/// Provider del repository Drift per gli obiettivi settimanali.
+final weeklyGoalRepositoryProvider = Provider<DriftWeeklyGoalRepository>((ref) {
+  return DriftWeeklyGoalRepository(ref.watch(appDatabaseProvider));
+});
+
+/// Repository locale per salvare e leggere l'obiettivo settimanale associato a una data di inizio settimana.
+class DriftWeeklyGoalRepository {
   DriftWeeklyGoalRepository(this._database);
 
   final AppDatabase _database;
 
-  @override
+  /// Inserisce un nuovo obiettivo settimanale o aggiorna quello già presente per la stessa settimana.
+  /// Normalizza la data al solo giorno locale prima di verificare l'esistenza del record.
   Future<void> setWeeklyGoal(WeeklyGoal goal) async {
     final weekStartDate = _dateOnly(goal.weekStartDate);
     final existing = await getWeeklyGoalForWeek(weekStartDate);
@@ -36,7 +44,7 @@ class DriftWeeklyGoalRepository implements WeeklyGoalRepository {
     );
   }
 
-  @override
+  /// Restituisce l'obiettivo salvato per la settimana che inizia in `weekStartDate`, oppure `null` se assente.
   Future<WeeklyGoal?> getWeeklyGoalForWeek(DateTime weekStartDate) async {
     final query = _database.select(_database.weeklyGoalRecords)
       ..where((table) => table.weekStartDate.equals(_dateOnly(weekStartDate)))
@@ -54,6 +62,7 @@ class DriftWeeklyGoalRepository implements WeeklyGoalRepository {
     );
   }
 
+  /// Azzeramento dell'orario: restituisce la mezzanotte locale della data fornita.
   DateTime _dateOnly(DateTime value) {
     final local = value.toLocal();
     return DateTime(local.year, local.month, local.day);

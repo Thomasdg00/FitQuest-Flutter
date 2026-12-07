@@ -1,3 +1,4 @@
+/// Modello di dominio che rappresenta un'attività fisica registrata.
 class Workout {
   const Workout({
     required this.id,
